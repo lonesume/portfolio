@@ -33,7 +33,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Build Docker image
-        run: ocker buildx build --platform linux/amd64 --load -t atlas-portfolio:ci .
+        run: docker buildx build --platform linux/amd64 --load -t atlas-portfolio:ci .
 
       - name: Start container
         run: |
