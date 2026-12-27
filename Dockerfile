@@ -24,6 +24,10 @@ FROM node:24-bookworm-slim AS runner
 
 WORKDIR /app
 
+# Remove unnecessary runtime package managers
+RUN rm -rf /usr/local/lib/node_modules/npm \
+    && rm -f /usr/local/bin/npm /usr/local/bin/npx
+
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
