@@ -53,6 +53,14 @@ resource "aws_security_group" "ecs" {
   description = "Network access for Atlas ECS tasks"
   vpc_id      = aws_vpc.atlas.id
 
+  ingress {
+    description = "Restricted portfolio access"
+    from_port   = 3000
+    to_port     = 3000
+    protocol    = "tcp"
+    cidr_blocks = [var.allowed_ip]
+  }
+
   egress {
     from_port   = 0
     to_port     = 0

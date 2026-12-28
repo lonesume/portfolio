@@ -105,6 +105,7 @@ jobs:
             -u "${{ github.actor }}" --password-stdin
 
       - name: Build and publish multi-platform image
+        id: publish-image
         if: github.event_name == 'push' && github.ref == 'refs/heads/devops/atlas'
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
@@ -115,10 +116,59 @@ jobs:
             --tag "$REGISTRY/$IMAGE_NAME:dev" \
             --tag "$REGISTRY/$IMAGE_NAME:$GITHUB_SHA" \
             --tag "$ECR_REGISTRY/$ECR_REPOSITORY:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --metadata-file build-metadata.json \
             --push .
+
+          DIGEST=$(jq -er '."containerimage.digest"' build-metadata.json)
+
+          echo "image=$ECR_REGISTRY/$ECR_REPOSITORY@$DIGEST" >> "$GITHUB_OUTPUT"
+          echo "Published image digest: $DIGEST"
+
+      - name: Download ECS task definition
+        if: github.event_name == 'push' && github.ref == 'refs/heads/devops/atlas'
+        run: |
+          TASK_DEFINITION=$(aws ecs describe-services \
+            --cluster atlas-cluster \
+            --services atlas-service \
+            --query 'services[0].taskDefinition' \
+            --output text)
+
+          aws ecs describe-task-definition \
+            --task-definition "$TASK_DEFINITION" \
+            --query taskDefinition \
+            --output json > task-definition.json
+
+      - name: Refresh AWS deployment credentials
+        if: github.event_name == 'push' && github.ref == 'refs/heads/devops/atlas'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: atlas-deploy
+          role-duration-seconds: 900
+
+      - name: Render ECS task definition
+        id: render-task
+        if: github.event_name == 'push' && github.ref == 'refs/heads/devops/atlas'
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: task-definition.json
+          container-name: atlas-portfolio
+          image: ${{ steps.publish-image.outputs.image }}
+
+      - name: Deploy to Amazon ECS
+        if: github.event_name == 'push' && github.ref == 'refs/heads/devops/atlas'
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.render-task.outputs.task-definition }}
+          service: atlas-service
+          cluster: atlas-cluster
+          wait-for-service-stability: true
+
       - name: Print container logs on failure
         if: failure()
         run: docker logs atlas-ci || true
+
       - name: Clean up container
         if: always()
         run: docker rm -f atlas-ci || true
